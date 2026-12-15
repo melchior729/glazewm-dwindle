@@ -10,6 +10,7 @@ use crate::app_command::InvokeCommand;
 #[serde(default, rename_all(serialize = "camelCase"))]
 pub struct ParsedConfig {
   pub binding_modes: Vec<BindingModeConfig>,
+  pub dwindle: DwindleConfig,
   pub gaps: GapsConfig,
   pub general: GeneralConfig,
   pub keybindings: Vec<KeybindingConfig>,
@@ -17,6 +18,62 @@ pub struct ParsedConfig {
   pub window_effects: WindowEffectsConfig,
   pub window_rules: Vec<WindowRuleConfig>,
   pub workspaces: Vec<WorkspaceConfig>,
+}
+
+/// Tiling layout mode used for organizing tiling windows.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TilingLayout {
+  #[default]
+  Standard,
+  Dwindle,
+}
+
+/// Configuration for Hyprland-style binary space partitioning (Dwindle) tiling.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+#[allow(clippy::struct_excessive_bools)]
+pub struct DwindleConfig {
+  /// Keep existing split directions fixed after creation (required for `toggle-split`).
+  pub preserve_split: bool,
+
+  /// Side on which a newly split window spawns:
+  /// `0` = follow mouse half, `1` = always left/top, `2` = always right/bottom.
+  pub force_split: u8,
+
+  /// Divide the target window into 4 diagonal cursor triangles (top/bottom/left/right).
+  /// Implies `preserve_split`.
+  pub smart_split: bool,
+
+  /// Horizontal split when `width >= height * split_width_multiplier`.
+  pub split_width_multiplier: f32,
+
+  /// If `true`, split the focused window; if `false`, split the window under the cursor.
+  pub use_active_for_splits: bool,
+
+  /// Initial split ratio for new splits (`0.1..=1.9`, where `1.0` is 50/50).
+  pub default_split_ratio: f32,
+
+  /// `0` = directional (first child receives `ratio / 2`), `1` = existing window receives `ratio / 2`.
+  pub split_bias: u8,
+
+  /// Use 4-triangle cursor quadrant splitting when dropping a mouse-dragged window.
+  pub precise_mouse_move: bool,
+}
+
+impl Default for DwindleConfig {
+  fn default() -> Self {
+    DwindleConfig {
+      preserve_split: true,
+      force_split: 2,
+      smart_split: false,
+      split_width_multiplier: 1.0,
+      use_active_for_splits: true,
+      default_split_ratio: 1.0,
+      split_bias: 0,
+      precise_mouse_move: true,
+    }
+  }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -96,6 +153,9 @@ pub struct GeneralConfig {
 
   /// Affects which windows get shown in the native Windows taskbar.
   pub show_all_in_taskbar: bool,
+
+  /// Tiling layout algorithm (`standard` or `dwindle`).
+  pub tiling_layout: TilingLayout,
 }
 
 impl Default for GeneralConfig {
@@ -118,6 +178,7 @@ impl Default for GeneralConfig {
         }
       },
       show_all_in_taskbar: false,
+      tiling_layout: TilingLayout::Standard,
     }
   }
 }
@@ -470,5 +531,24 @@ where
   #[cfg(not(target_os = "macos"))]
   {
     Ok(method)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn dwindle_config_defaults_match_omarchy() {
+    let cfg = ParsedConfig::default();
+    assert_eq!(cfg.general.tiling_layout, TilingLayout::Standard);
+    assert!(cfg.dwindle.preserve_split);
+    assert_eq!(cfg.dwindle.force_split, 2);
+    assert!(!cfg.dwindle.smart_split);
+    assert!((cfg.dwindle.split_width_multiplier - 1.0).abs() < 1e-6);
+    assert!(cfg.dwindle.use_active_for_splits);
+    assert!((cfg.dwindle.default_split_ratio - 1.0).abs() < 1e-6);
+    assert_eq!(cfg.dwindle.split_bias, 0);
+    assert!(cfg.dwindle.precise_mouse_move);
   }
 }

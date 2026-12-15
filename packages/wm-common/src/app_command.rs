@@ -214,6 +214,11 @@ pub enum InvokeCommand {
   },
   // Reuse `InvokeResizeCommand` struct.
   Size(InvokeResizeCommand),
+  Swap {
+    #[clap(long)]
+    direction: Direction,
+  },
+  SwapSplit,
   ToggleFloating {
     #[clap(long, default_missing_value = "true", require_equals = true, num_args = 0..=1)]
     shown_on_top: Option<bool>,
@@ -229,6 +234,7 @@ pub enum InvokeCommand {
     maximized: Option<bool>,
   },
   ToggleMinimized,
+  ToggleSplit,
   ToggleTiling,
   ToggleTilingDirection,
   SetTilingDirection {
@@ -431,4 +437,32 @@ pub struct InvokeUpdateWorkspaceConfig {
 
   #[clap(long)]
   pub keep_alive: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn parses_dwindle_commands() {
+    let toggle = InvokeCommand::try_parse_from(["", "toggle-split"]).unwrap();
+    assert_eq!(toggle, InvokeCommand::ToggleSplit);
+
+    let swap_split = InvokeCommand::try_parse_from(["", "swap-split"]).unwrap();
+    assert_eq!(swap_split, InvokeCommand::SwapSplit);
+
+    let swap_left = InvokeCommand::try_parse_from([
+      "",
+      "swap",
+      "--direction",
+      "left",
+    ])
+    .unwrap();
+    assert_eq!(
+      swap_left,
+      InvokeCommand::Swap {
+        direction: Direction::Left
+      }
+    );
+  }
 }

@@ -5,7 +5,7 @@ use anyhow::Context;
 use wm_common::{GapsConfig, TilingDirection};
 
 use super::{CommonGetters, TilingDirectionGetters};
-use crate::models::{Container, DirectionContainer, TilingContainer};
+use crate::models::{DirectionContainer, TilingContainer};
 
 pub const MIN_TILING_SIZE: f32 = 0.01;
 
@@ -42,43 +42,42 @@ pub trait TilingSizeGetters: CommonGetters {
   }
 
   /// Gets the container to resize when resizing a tiling window.
+  ///
+  /// Walks upwards through ancestor `SplitContainer`s until it finds the
+  /// nearest container whose parent splits along the requested axis and has
+  /// at least one tiling sibling (supporting arbitrary nested binary Dwindle
+  /// splits as well as standard i3 trees).
   fn container_to_resize(
     &self,
     is_width_resize: bool,
   ) -> anyhow::Result<Option<TilingContainer>> {
-    let parent = self.direction_container().context("No parent.")?;
-
-    let tiling_direction = parent.tiling_direction();
-
-    // Whether the resize is in the inverse of its tiling direction.
-    let is_inverse_resize = match tiling_direction {
-      TilingDirection::Horizontal => !is_width_resize,
-      TilingDirection::Vertical => is_width_resize,
-    };
-
-    let container_to_resize = if is_inverse_resize {
-      match parent {
-        // Prevent workspaces from being resized.
-        DirectionContainer::Split(parent) => Some(parent.into()),
-        DirectionContainer::Workspace(_) => None,
-      }
+    let target_direction = if is_width_resize {
+      TilingDirection::Horizontal
     } else {
-      let grandparent = parent.parent().context("No grandparent.")?;
-
-      if self.tiling_siblings().count() > 0 {
-        // Window can only be resized if it has siblings.
-        Some(self.as_tiling_container()?)
-      } else {
-        // Resize grandparent in layouts like H[1 V[2 H[3]]], where
-        // container 3 is resized horizontally.
-        match grandparent {
-          Container::Split(grandparent) => Some(grandparent.into()),
-          _ => None,
-        }
-      }
+      TilingDirection::Vertical
     };
 
-    Ok(container_to_resize)
+    let mut current: TilingContainer = self.as_tiling_container()?;
+
+    loop {
+      let Some(parent) = current
+        .parent()
+        .and_then(|parent| parent.as_direction_container().ok())
+      else {
+        return Ok(None);
+      };
+
+      if parent.tiling_direction() == target_direction
+        && current.tiling_siblings().next().is_some()
+      {
+        return Ok(Some(current));
+      }
+
+      match parent {
+        DirectionContainer::Split(split) => current = split.into(),
+        DirectionContainer::Workspace(_) => return Ok(None),
+      }
+    }
   }
 }
 

@@ -4,10 +4,14 @@ use wm_common::WindowState;
 
 use crate::{
   commands::container::{
+    attach_container, detach_container, dwindle,
     move_container_within_tree, replace_container, resize_tiling_container,
+    set_focused_descendant,
   },
   models::{Container, InsertionTarget, WindowContainer},
-  traits::{CommonGetters, TilingSizeGetters, WindowGetters},
+  traits::{
+    CommonGetters, TilingDirectionGetters, TilingSizeGetters, WindowGetters,
+  },
   user_config::UserConfig,
   wm_state::WmState,
 };
@@ -31,7 +35,7 @@ pub fn update_window_state(
 
   match target_state {
     WindowState::Tiling => set_tiling(&window, state, config),
-    _ => set_non_tiling(window, target_state, state),
+    _ => set_non_tiling(window, target_state, state, config),
   }
 }
 
@@ -48,6 +52,61 @@ fn set_tiling(
 
   let workspace =
     window.workspace().context("Window has no workspace.")?;
+
+  if dwindle::is_dwindle(config) {
+    let was_focused_in_ws =
+      window.has_focus(Some(workspace.clone().into()));
+
+    let mut insert_opts = dwindle::InsertOptions::default();
+
+    // If the window saved its previous Dwindle sibling and that sibling is
+    // still tiling on the same workspace, restore beside it with the same
+    // split direction, side, and size.
+    if let Some(target) = window.insertion_target() {
+      if let (Some(sibling_id), Some(dir)) =
+        (target.dwindle_sibling_id, target.dwindle_direction)
+      {
+        let sibling = workspace
+          .descendants()
+          .find(|c| c.id() == sibling_id)
+          .and_then(|c| c.as_tiling_window().cloned());
+
+        if let Some(sibling) = sibling {
+          insert_opts.override_target = Some(sibling);
+          insert_opts.restore_split = Some((
+            dir,
+            target.dwindle_was_first,
+            target.prev_tiling_size,
+          ));
+        }
+      }
+    }
+
+    let tiling_window = window.to_tiling(config.value.gaps.clone());
+    detach_container(window.into())?;
+
+    dwindle::insert_window(
+      &tiling_window,
+      &workspace,
+      &insert_opts,
+      state,
+      config,
+    )?;
+
+    if was_focused_in_ws {
+      set_focused_descendant(
+        &tiling_window.clone().into(),
+        Some(&workspace.clone().into()),
+      );
+    }
+
+    state
+      .pending_sync
+      .queue_containers_to_redraw(workspace.tiling_children())
+      .queue_workspace_to_reorder(workspace);
+
+    return Ok(tiling_window.into());
+  }
 
   // Check whether insertion target is still valid.
   let insertion_target =
@@ -122,6 +181,7 @@ fn set_non_tiling(
   window: WindowContainer,
   target_state: WindowState,
   state: &mut WmState,
+  config: &UserConfig,
 ) -> anyhow::Result<WindowContainer> {
   // A window can only be updated to a minimized state if it is
   // natively minimized.
@@ -163,6 +223,17 @@ fn set_non_tiling(
     }
     WindowContainer::TilingWindow(window) => {
       let parent = window.parent().context("No parent")?;
+      let dwindle_dir = parent
+        .as_direction_container()
+        .ok()
+        .map(|p| p.tiling_direction());
+      let dwindle_sibling = window
+        .tiling_siblings()
+        .next()
+        .and_then(|s| s.as_tiling_window().cloned());
+      let dwindle_was_first = dwindle_sibling
+        .as_ref()
+        .is_some_and(|s| window.index() < s.index());
 
       let non_tiling_window = window.to_non_tiling(
         target_state.clone(),
@@ -171,25 +242,49 @@ fn set_non_tiling(
           target_index: window.index(),
           prev_tiling_size: window.tiling_size(),
           prev_sibling_count: window.tiling_siblings().count(),
+          dwindle_sibling_id: dwindle_sibling.map(|s| s.id()),
+          dwindle_was_first,
+          dwindle_direction: dwindle_dir,
         }),
       );
 
-      // Non-tiling windows should always be direct children of the
-      // workspace.
-      if parent != workspace.clone().into() {
-        move_container_within_tree(
-          &window.clone().into(),
+      if dwindle::is_dwindle(config) {
+        let was_focused_in_ws =
+          window.has_focus(Some(workspace.clone().into()));
+
+        detach_container(window.into())?;
+        dwindle::cleanup_after_removal(&workspace, config)?;
+
+        attach_container(
+          &non_tiling_window.clone().into(),
           &workspace.clone().into(),
-          workspace.child_count(),
-          state,
+          Some(workspace.child_count()),
+        )?;
+
+        if was_focused_in_ws {
+          set_focused_descendant(
+            &non_tiling_window.clone().into(),
+            Some(&workspace.clone().into()),
+          );
+        }
+      } else {
+        // Non-tiling windows should always be direct children of the
+        // workspace.
+        if parent != workspace.clone().into() {
+          move_container_within_tree(
+            &window.clone().into(),
+            &workspace.clone().into(),
+            workspace.child_count(),
+            state,
+          )?;
+        }
+
+        replace_container(
+          &non_tiling_window.clone().into(),
+          &workspace.clone().into(),
+          window.index(),
         )?;
       }
-
-      replace_container(
-        &non_tiling_window.clone().into(),
-        &workspace.clone().into(),
-        window.index(),
-      )?;
 
       state
         .pending_sync

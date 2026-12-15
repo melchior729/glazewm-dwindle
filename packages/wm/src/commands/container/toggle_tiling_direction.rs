@@ -1,7 +1,7 @@
 use anyhow::Context;
 use wm_common::{TilingDirection, WmEvent};
 
-use super::{flatten_split_container, wrap_in_split_container};
+use super::{dwindle, flatten_split_container, wrap_in_split_container};
 use crate::{
   models::{Container, DirectionContainer, SplitContainer, TilingWindow},
   traits::{CommonGetters, TilingDirectionGetters},
@@ -14,6 +14,10 @@ pub fn toggle_tiling_direction(
   state: &mut WmState,
   config: &UserConfig,
 ) -> anyhow::Result<()> {
+  if dwindle::is_dwindle(config) {
+    return dwindle::toggle_split(&container, state);
+  }
+
   let direction_container = match container {
     Container::TilingWindow(tiling_window) => {
       toggle_window_direction(tiling_window, config)

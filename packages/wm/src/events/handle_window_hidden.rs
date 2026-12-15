@@ -31,7 +31,7 @@ pub fn handle_window_hidden(
     if window.display_state() == DisplayState::Shown
       && !window.native().is_visible().unwrap_or(false)
     {
-      unmanage_window(window, state)?;
+      unmanage_window(window, state, config)?;
     }
   }
 

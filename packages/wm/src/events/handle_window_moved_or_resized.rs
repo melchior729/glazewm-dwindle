@@ -11,7 +11,9 @@ use wm_platform::{NativeWindow, Rect};
 
 use crate::{
   commands::{
-    container::{flatten_split_container, move_container_within_tree},
+    container::{
+      dwindle, flatten_split_container, move_container_within_tree,
+    },
     window::update_window_state,
   },
   events::handle_window_moved_or_resized_end,
@@ -490,20 +492,22 @@ fn update_drag_state(
       }
 
       // Flatten the parent split container if it only contains the window.
-      // TODO: Consider doing this to `move_container_within_tree`, so that
-      // the behavior is consistent.
-      if let Some(split_parent) = parent.as_split() {
-        if split_parent.child_count() == 1 {
-          flatten_split_container(split_parent.clone())?;
+      // (In Dwindle mode, `update_window_state` already ran
+      // `cleanup_after_removal`.)
+      if !dwindle::is_dwindle(config) {
+        if let Some(split_parent) = parent.as_split() {
+          if split_parent.child_count() == 1 {
+            flatten_split_container(split_parent.clone())?;
 
-          // Hacky fix to redraw siblings after flattening. The parent is
-          // queued for redraw from the state change, which gets detached
-          // on flatten.
-          // TODO: Change `queue_containers_to_redraw` to iterate over its
-          // descendant windows and store those instead.
-          state
-            .pending_sync
-            .queue_containers_to_redraw(window.tiling_siblings());
+            // Hacky fix to redraw siblings after flattening. The parent is
+            // queued for redraw from the state change, which gets detached
+            // on flatten.
+            // TODO: Change `queue_containers_to_redraw` to iterate over its
+            // descendant windows and store those instead.
+            state
+              .pending_sync
+              .queue_containers_to_redraw(window.tiling_siblings());
+          }
         }
       }
     }

@@ -1,5 +1,6 @@
 mod attach_container;
 mod detach_container;
+pub mod dwindle;
 mod flatten_child_split_containers;
 mod flatten_split_container;
 mod focus_container_by_id;

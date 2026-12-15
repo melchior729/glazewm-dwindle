@@ -4,7 +4,10 @@ use wm_common::WindowState;
 
 use crate::{
   commands::{
-    container::{move_container_within_tree, set_focused_descendant},
+    container::{
+      detach_container, dwindle, move_container_within_tree,
+      set_focused_descendant,
+    },
     workspace::activate_workspace,
   },
   models::{WindowContainer, WorkspaceTarget},
@@ -82,30 +85,48 @@ pub fn move_window_to_workspace(
       target_monitor.descendant_focus_order().next()
     };
 
-    let insertion_sibling = target_workspace
-      .descendant_focus_order()
-      .filter_map(|descendant| descendant.as_window_container().ok())
-      .find(|descendant| descendant.state() == WindowState::Tiling);
-
     // Insert the window into the target workspace.
-    match (window.is_tiling_window(), insertion_sibling.is_some()) {
-      (true, true) => {
-        if let Some(insertion_sibling) = insertion_sibling {
+    if dwindle::is_dwindle(config) && window.is_tiling_window() {
+      if let WindowContainer::TilingWindow(tiling_window) = &window {
+        detach_container(tiling_window.clone().into())?;
+        dwindle::cleanup_after_removal(&current_workspace, config)?;
+        dwindle::insert_window(
+          tiling_window,
+          &target_workspace,
+          &dwindle::InsertOptions::default(),
+          state,
+          config,
+        )?;
+        set_focused_descendant(
+          &tiling_window.clone().into(),
+          Some(&target_workspace.clone().into()),
+        );
+      }
+    } else {
+      let insertion_sibling = target_workspace
+        .descendant_focus_order()
+        .filter_map(|descendant| descendant.as_window_container().ok())
+        .find(|descendant| descendant.state() == WindowState::Tiling);
+
+      match (window.is_tiling_window(), insertion_sibling.is_some()) {
+        (true, true) => {
+          if let Some(insertion_sibling) = insertion_sibling {
+            move_container_within_tree(
+              &window.clone().into(),
+              &insertion_sibling.clone().parent().context("No parent.")?,
+              insertion_sibling.index() + 1,
+              state,
+            )?;
+          }
+        }
+        _ => {
           move_container_within_tree(
             &window.clone().into(),
-            &insertion_sibling.clone().parent().context("No parent.")?,
-            insertion_sibling.index() + 1,
+            &target_workspace.clone().into(),
+            target_workspace.child_count(),
             state,
           )?;
         }
-      }
-      _ => {
-        move_container_within_tree(
-          &window.clone().into(),
-          &target_workspace.clone().into(),
-          target_workspace.child_count(),
-          state,
-        )?;
       }
     }
 

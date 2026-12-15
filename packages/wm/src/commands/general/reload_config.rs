@@ -7,7 +7,10 @@ use wm_common::{WindowRuleEvent, WmEvent};
 use wm_platform::NativeWindowWindowsExt;
 
 use crate::{
-  commands::{window::run_window_rules, workspace::sort_workspaces},
+  commands::{
+    container::dwindle, window::run_window_rules,
+    workspace::sort_workspaces,
+  },
   traits::{CommonGetters, TilingSizeGetters, WindowGetters},
   user_config::UserConfig,
   wm::WindowManager,
@@ -36,6 +39,12 @@ pub fn reload_config(
   update_workspace_configs(state, config)?;
 
   update_container_gaps(state, config);
+
+  if dwindle::is_dwindle(config) {
+    for workspace in state.workspaces() {
+      dwindle::normalize_workspace_to_binary(&workspace, config)?;
+    }
+  }
 
   #[cfg(target_os = "windows")]
   update_window_effects(&old_config, state, config)?;

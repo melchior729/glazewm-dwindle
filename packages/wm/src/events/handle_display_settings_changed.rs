@@ -2,9 +2,12 @@ use anyhow::Context;
 use wm_common::try_warn;
 
 use crate::{
-  commands::monitor::{
-    add_monitor, move_bounded_workspaces_to_new_monitor, remove_monitor,
-    sort_monitors, update_monitor,
+  commands::{
+    container::dwindle,
+    monitor::{
+      add_monitor, move_bounded_workspaces_to_new_monitor, remove_monitor,
+      sort_monitors, update_monitor,
+    },
   },
   models::{Monitor, NativeMonitorProperties},
   traits::{CommonGetters, PositionGetters, WindowGetters},
@@ -111,6 +114,12 @@ pub fn handle_display_settings_changed(
           .floating_placement()
           .translate_to_center(&workspace.to_rect()?),
       );
+    }
+  }
+
+  if dwindle::is_dwindle(config) {
+    for workspace in state.workspaces() {
+      dwindle::recalculate_workspace(&workspace, config)?;
     }
   }
 

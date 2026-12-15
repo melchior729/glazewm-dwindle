@@ -4,7 +4,7 @@ use wm_platform::Direction;
 
 use super::{activate_workspace, deactivate_workspace, sort_workspaces};
 use crate::{
-  commands::container::move_container_within_tree,
+  commands::container::{dwindle, move_container_within_tree},
   models::Workspace,
   traits::{CommonGetters, PositionGetters, WindowGetters},
   user_config::UserConfig,
@@ -33,6 +33,10 @@ pub fn move_workspace_in_direction(
       target_monitor.child_count(),
       state,
     )?;
+
+    if dwindle::is_dwindle(config) {
+      dwindle::recalculate_workspace(workspace, config)?;
+    }
 
     let windows = workspace
       .descendants()

@@ -6,7 +6,10 @@ use wm_platform::{LengthValue, Point, Rect};
 
 use crate::{
   commands::{
-    container::{move_container_within_tree, wrap_in_split_container},
+    container::{
+      detach_container, dwindle, move_container_within_tree,
+      set_focused_descendant, wrap_in_split_container,
+    },
     window::{set_window_size, update_window_state},
   },
   events::update_floating_window_position,
@@ -165,6 +168,47 @@ fn drop_as_tiling_window(
     .and_then(|monitor| monitor.displayed_workspace())
     .or_else(|| moved_window.workspace())
     .context("Couldn't find workspace for window drop.")?;
+
+  if dwindle::is_dwindle(config) {
+    let origin_monitor = moved_window.monitor();
+    if let Some(origin_monitor) = origin_monitor {
+      if origin_monitor.has_dpi_difference(&mouse_workspace.clone().into())?
+      {
+        moved_window.set_has_pending_dpi_adjustment(true);
+      }
+    }
+
+    let nearest_window = dwindle::closest_tiling_window(
+      &mouse_workspace,
+      &mouse_pos,
+      Some(moved_window.id()),
+    );
+
+    let tiling_window = moved_window.to_tiling(config.value.gaps.clone());
+    detach_container(moved_window.clone().into())?;
+
+    dwindle::insert_window(
+      &tiling_window,
+      &mouse_workspace,
+      &dwindle::InsertOptions {
+        override_target: nearest_window,
+        override_focal_point: Some(mouse_pos),
+        is_drag: true,
+        ..dwindle::InsertOptions::default()
+      },
+      state,
+      config,
+    )?;
+
+    set_focused_descendant(&tiling_window.clone().into(), None);
+
+    state
+      .pending_sync
+      .queue_containers_to_redraw(mouse_workspace.tiling_children())
+      .queue_workspace_to_reorder(mouse_workspace);
+
+    return Ok(tiling_window.into());
+  }
 
   // Get the workspace, split containers, and other windows under the
   // dragged window.

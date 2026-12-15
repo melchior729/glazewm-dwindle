@@ -4,7 +4,7 @@ use wm_platform::{Direction, Rect};
 
 use crate::{
   commands::container::{
-    flatten_child_split_containers, flatten_split_container,
+    dwindle, flatten_child_split_containers, flatten_split_container,
     move_container_within_tree, resize_tiling_container,
     set_focused_descendant, wrap_in_split_container,
   },
@@ -30,7 +30,11 @@ pub fn move_window_in_direction(
 ) -> anyhow::Result<()> {
   match window {
     WindowContainer::TilingWindow(window) => {
-      move_tiling_window(window, direction, state, config)
+      if dwindle::is_dwindle(config) {
+        dwindle::move_window_in_direction(&window, direction, state, config)
+      } else {
+        move_tiling_window(window, direction, state, config)
+      }
     }
     WindowContainer::NonTilingWindow(non_tiling_window) => {
       match non_tiling_window.state() {

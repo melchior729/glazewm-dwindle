@@ -5,7 +5,7 @@ use wm_platform::{NativeWindow, RectDelta};
 
 use crate::{
   commands::{
-    container::{attach_container, set_focused_descendant},
+    container::{attach_container, dwindle, set_focused_descendant},
     window::run_window_rules,
   },
   models::{
@@ -72,13 +72,20 @@ pub fn manage_window(
     );
 
     // Sibling containers need to be redrawn if the window is tiling.
-    state.pending_sync.queue_container_to_redraw(
-      if window.state() == WindowState::Tiling {
-        window.parent().context("No parent.")?
+    if window.state() == WindowState::Tiling {
+      if dwindle::is_dwindle(config) {
+        let workspace = window.workspace().context("No workspace.")?;
+        state
+          .pending_sync
+          .queue_containers_to_redraw(workspace.tiling_children());
       } else {
-        window.into()
-      },
-    );
+        state
+          .pending_sync
+          .queue_container_to_redraw(window.parent().context("No parent.")?);
+      }
+    } else {
+      state.pending_sync.queue_container_to_redraw(window);
+    }
   }
 
   Ok(())
@@ -169,11 +176,25 @@ fn create_window(
   let window_state =
     window_state_to_create(&native_properties, &nearest_monitor, config)?;
 
+  let use_dwindle_tiling =
+    dwindle::is_dwindle(config) && window_state == WindowState::Tiling;
+
   // Attach the new window as the first child of the target parent (if
   // provided), otherwise, add as a sibling of the focused container.
-  let (target_parent, target_index) = match target_parent {
-    Some(parent) => (parent, 0),
-    None => insertion_target(&window_state, state)?,
+  let (target_parent, target_index) = if use_dwindle_tiling {
+    let target_ws = match target_parent {
+      Some(parent) => parent.workspace().context("No target workspace.")?,
+      None => state
+        .focused_container()
+        .and_then(|focused| focused.workspace())
+        .context("No focused workspace.")?,
+    };
+    (target_ws.into(), 0)
+  } else {
+    match target_parent {
+      Some(parent) => (parent, 0),
+      None => insertion_target(&window_state, state)?,
+    }
   };
 
   let target_workspace =
@@ -242,11 +263,23 @@ fn create_window(
     .into(),
   };
 
-  attach_container(
-    &window_container.clone().into(),
-    &target_parent,
-    Some(target_index),
-  )?;
+  if use_dwindle_tiling {
+    if let WindowContainer::TilingWindow(tiling_window) = &window_container {
+      dwindle::insert_window(
+        tiling_window,
+        &target_workspace,
+        &dwindle::InsertOptions::default(),
+        state,
+        config,
+      )?;
+    }
+  } else {
+    attach_container(
+      &window_container.clone().into(),
+      &target_parent,
+      Some(target_index),
+    )?;
+  }
 
   // The OS might spawn the window on a different monitor to the target
   // parent, so adjustments might need to be made because of DPI.

@@ -663,7 +663,10 @@ impl WmState {
   /// windows in WM state.
   ///
   /// See: <https://github.com/glzr-io/glazewm/issues/1219>
-  pub fn cleanup_invalid_windows(&mut self) -> anyhow::Result<()> {
+  pub fn cleanup_invalid_windows(
+    &mut self,
+    config: &UserConfig,
+  ) -> anyhow::Result<()> {
     let invalid_windows = self
       .windows()
       .into_iter()
@@ -671,7 +674,7 @@ impl WmState {
 
     for window in invalid_windows {
       tracing::info!("Removing invalid window: {}", window);
-      unmanage_window(window, self)?;
+      unmanage_window(window, self, config)?;
     }
 
     Ok(())

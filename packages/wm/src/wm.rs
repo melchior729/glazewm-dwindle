@@ -17,8 +17,8 @@ use wm_platform::{
 use crate::{
   commands::{
     container::{
-      focus_container_by_id, focus_in_direction, set_tiling_direction,
-      toggle_tiling_direction,
+      dwindle, focus_container_by_id, focus_in_direction,
+      set_tiling_direction, toggle_tiling_direction,
     },
     general::{
       cycle_focus, disable_binding_mode, enable_binding_mode,
@@ -138,7 +138,7 @@ impl WindowManager {
           handle_window_title_changed(&window, state, config)
         }
         WindowEvent::Destroyed { window_id, .. } => {
-          handle_window_destroyed(window_id, state)
+          handle_window_destroyed(window_id, state, config)
         }
       },
     }?;
@@ -332,7 +332,7 @@ impl WindowManager {
       }
       InvokeCommand::Ignore => {
         match subject_container.as_window_container() {
-          Ok(window) => ignore_window(window, state),
+          Ok(window) => ignore_window(window, state, config),
           _ => Ok(()),
         }
       }
@@ -640,6 +640,20 @@ impl WindowManager {
           ),
           _ => Ok(()),
         }
+      }
+      InvokeCommand::Swap { direction } => match subject_container {
+        Container::TilingWindow(window) => {
+          dwindle::swap_window_in_direction(
+            &window, direction, state, config,
+          )
+        }
+        _ => Ok(()),
+      },
+      InvokeCommand::SwapSplit => {
+        dwindle::swap_split(&subject_container, state)
+      }
+      InvokeCommand::ToggleSplit => {
+        dwindle::toggle_split(&subject_container, state)
       }
       InvokeCommand::ToggleFloating {
         centered,

@@ -3,11 +3,12 @@ use wm_common::{WindowState, WmEvent};
 
 use crate::{
   commands::container::{
-    detach_container, flatten_child_split_containers,
+    detach_container, dwindle, flatten_child_split_containers,
     set_focused_descendant,
   },
   models::WindowContainer,
   traits::{CommonGetters, WindowGetters},
+  user_config::UserConfig,
   wm_state::WmState,
 };
 
@@ -15,7 +16,10 @@ use crate::{
 pub fn unmanage_window(
   window: WindowContainer,
   state: &mut WmState,
+  config: &UserConfig,
 ) -> anyhow::Result<()> {
+  let workspace = window.workspace();
+
   // Create iterator of parent, grandparent, and great-grandparent.
   let ancestors = window.ancestors().take(3).collect::<Vec<_>>();
 
@@ -24,11 +28,17 @@ pub fn unmanage_window(
 
   detach_container(window.clone().into())?;
 
-  // After detaching the container, flatten any redundant split containers.
-  // For example, in the layout V[1 H[2]] where container 1 is detached to
-  // become V[H[2]], this will then need to be flattened to V[2].
-  for ancestor in ancestors.iter().rev() {
-    flatten_child_split_containers(ancestor)?;
+  if dwindle::is_dwindle(config) {
+    if let Some(workspace) = &workspace {
+      dwindle::cleanup_after_removal(workspace, config)?;
+    }
+  } else {
+    // After detaching the container, flatten any redundant split containers.
+    // For example, in the layout V[1 H[2]] where container 1 is detached to
+    // become V[H[2]], this will then need to be flattened to V[2].
+    for ancestor in ancestors.iter().rev() {
+      flatten_child_split_containers(ancestor)?;
+    }
   }
 
   state.emit_event(WmEvent::WindowUnmanaged {
@@ -47,14 +57,22 @@ pub fn unmanage_window(
 
   // Sibling containers need to be redrawn if the window was tiling.
   if window.state() == WindowState::Tiling {
-    let ancestor_to_redraw = ancestors
-      .into_iter()
-      .find(|ancestor| !ancestor.is_detached())
-      .context("No ancestor to redraw.")?;
+    if dwindle::is_dwindle(config) {
+      if let Some(workspace) = workspace {
+        state
+          .pending_sync
+          .queue_containers_to_redraw(workspace.tiling_children());
+      }
+    } else {
+      let ancestor_to_redraw = ancestors
+        .into_iter()
+        .find(|ancestor| !ancestor.is_detached())
+        .context("No ancestor to redraw.")?;
 
-    state
-      .pending_sync
-      .queue_containers_to_redraw(ancestor_to_redraw.tiling_children());
+      state
+        .pending_sync
+        .queue_containers_to_redraw(ancestor_to_redraw.tiling_children());
+    }
   }
 
   Ok(())
